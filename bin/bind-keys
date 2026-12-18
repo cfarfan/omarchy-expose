@@ -1,0 +1,29 @@
+#!/bin/bash
+# Adds the default exposé key bindings to the running Hyprland, unless the user already has
+# their own. Run by the plugin's service at shell start and after every Hyprland config reload
+# (a reload drops bindings that are not in the config files).
+#
+#   Move a binding:  add your own o.bind with the same description ("Exposé" or "App Exposé")
+#                    in ~/.config/hypr/bindings.lua; the default for it is then skipped.
+#   Turn them off:   touch ~/.config/omarchy/expose-keys.off
+
+set -euo pipefail
+
+[[ -e "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/expose-keys.off" ]] && exit 0
+
+binds=$(hyprctl binds -j)
+
+# bind <key> <description> <payload>; the modifier is always SUPER + CTRL (modmask 64 + 4).
+bind() {
+  local key=$1 description=$2 payload=$3
+
+  # Already bound under this description, by the user or by an earlier run.
+  jq -e --arg d "$description" 'any(.[]; .description == $d)' <<<"$binds" >/dev/null && return 0
+  # The key is taken by something else; leave it alone.
+  jq -e --arg k "$key" 'any(.[]; .modmask == 68 and (.key | ascii_upcase) == $k and .submap == "")' <<<"$binds" >/dev/null && return 0
+
+  hyprctl eval "o.bind(\"SUPER + CTRL + $key\", \"$description\", [[omarchy-shell shell toggle cfarfan.expose '$payload']])" >/dev/null
+}
+
+bind UP "Exposé" '{}'
+bind DOWN "App Exposé" '{"mode":"app"}'

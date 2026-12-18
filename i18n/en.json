@@ -1,0 +1,9 @@
+{
+  "hint.filter": "Type to filter · arrows to move · Enter to switch",
+  "empty.all": "No open windows",
+  "empty.app": "No windows for this app",
+  "empty.workspace": "No windows on this workspace",
+  "empty.filter": "No windows match “%1”",
+  "tile.label": "%1 · %2",
+  "tile.workspace": "%1"
+}

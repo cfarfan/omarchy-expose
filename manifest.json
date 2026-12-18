@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "cfarfan.expose",
+  "name": "Exposé",
+  "version": "1.0.0",
+  "author": "cfarfan",
+  "description": "See every open window at once as live thumbnails and pick one, like Mission Control and App Exposé",
+  "kinds": [
+    "overlay",
+    "service"
+  ],
+  "entryPoints": {
+    "overlay": "Expose.qml",
+    "service": "Service.qml"
+  }
+}
