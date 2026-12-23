@@ -22,6 +22,8 @@ Item {
   readonly property real labelHeight: Style.font.caption + Style.space(10)
   readonly property real frameWidth: Math.max(2, Style.space(2))
   readonly property real addWidthFactor: 0.45
+  // Omarchy keeps the current wallpaper behind this link.
+  readonly property string wallpaper: "file://" + Quickshell.env("HOME") + "/.local/state/omarchy/current/background"
 
   // As tall as fits: every miniature shares the monitor's shape.
   readonly property real tileHeight: {
@@ -72,6 +74,16 @@ Item {
             id: screenArea
             anchors.fill: parent
             anchors.margins: strip.frameWidth
+
+            // The desktop's wallpaper, as in macOS's Spaces bar.
+            Image {
+              anchors.fill: parent
+              source: strip.wallpaper
+              fillMode: Image.PreserveAspectCrop
+              sourceSize.width: Math.round(strip.tileWidth * 2)
+              asynchronous: true
+              cache: true
+            }
 
             Repeater {
               model: spaceItem.modelData.windows

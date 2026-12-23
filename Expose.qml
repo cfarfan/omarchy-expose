@@ -106,6 +106,14 @@ Item {
     return Math.floor((id - 1) / root.slots)
   }
 
+  // Hyprland's IPC gives positions and sizes as Qt lists, which are not
+  // JavaScript arrays (Array.isArray is false), so read them by index.
+  function pair(value) {
+    if (!value || value.length < 2) return null
+    var a = Number(value[0]), b = Number(value[1])
+    return isFinite(a) && isFinite(b) ? [a, b] : null
+  }
+
   // The focused monitor's Spaces, each with its windows placed as on screen
   // (fractions of the monitor), plus the first free id for a new one.
   function rebuildSpaces() {
@@ -133,8 +141,9 @@ Item {
       if (!space) continue
       var ipc = item.lastIpcObject || ({})
       if (ipc.mapped === false || ipc.hidden === true) continue
-      var at = Array.isArray(ipc.at) ? ipc.at : [box.x, box.y]
-      var size = Array.isArray(ipc.size) && ipc.size[0] > 0 ? ipc.size : [box.w, box.h]
+      var at = root.pair(ipc.at) || [box.x, box.y]
+      var size = root.pair(ipc.size)
+      if (!size || size[0] <= 0 || size[1] <= 0) size = [box.w, box.h]
       var cls = String(ipc.class || item.wayland.appId || "")
       if ((ipc.fullscreen || 0) === 2) space.fullscreenApp = cls
       space.windows.push({
@@ -177,8 +186,10 @@ Item {
 
   function focusSlot(slot) {
     if (slot <= 0) return
-    root.dismiss()
+    // Dispatch before dismissing: dismissing unloads this overlay at once,
+    // and its functions with it.
     root.dispatchFocus(slot)
+    root.dismiss()
   }
 
   // Ctrl + Left/Right in Mission Control: go to the neighbouring Space and stay
@@ -222,7 +233,8 @@ Item {
       if (root.mode === "app" && root.appClass && cls !== root.appClass) continue
       if ((root.mode === "workspace" || root.spacesMode) && (!workspace || workspace.id !== root.workspaceId)) continue
       if (root.filterText && !ExposeLayout.matches(root.filterText, cls, title)) continue
-      var size = Array.isArray(ipc.size) && ipc.size[0] > 0 && ipc.size[1] > 0 ? ipc.size : [16, 10]
+      var size = root.pair(ipc.size)
+      if (!size || size[0] <= 0 || size[1] <= 0) size = [16, 10]
       out.push({
         address: String(item.address),
         toplevel: item.wayland,
