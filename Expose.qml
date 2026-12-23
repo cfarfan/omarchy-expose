@@ -278,6 +278,17 @@ Item {
     function onValuesChanged() { settle.restart() }
   }
 
+  // A workspace swipe goes to the compositor, not this overlay, and would switch
+  // Spaces behind it; follow it out, as Mission Control does.
+  Connections {
+    target: Hyprland
+    enabled: root.opened
+    function onFocusedWorkspaceChanged() {
+      var workspace = Hyprland.focusedWorkspace
+      if (workspace && root.workspaceId > 0 && workspace.id !== root.workspaceId) root.dismiss()
+    }
+  }
+
   Connections {
     target: Hyprland.workspaces
     enabled: root.opened && root.spacesMode
