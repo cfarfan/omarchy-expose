@@ -6,5 +6,6 @@
   "empty.filter": "No windows match “%1”",
   "tile.label": "%1 · %2",
   "tile.workspace": "%1",
-  "space.desktop": "Desktop %1"
+  "space.desktop": "Desktop %1",
+  "hint.spaces": "Type to filter · arrows to move · Ctrl + arrows to switch Spaces · Enter to switch"
 }

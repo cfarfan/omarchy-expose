@@ -170,11 +170,35 @@ Item {
     return strings.t("space.desktop").arg(Commons.I18n.formatNumber(space.slot))
   }
 
+  function dispatchFocus(slot) {
+    var monitor = root.monitorName.replace(/[^A-Za-z0-9._-]/g, "")
+    Hyprland.dispatch("o.workspaces.focus(" + Math.floor(slot) + (monitor ? ", \"" + monitor + "\"" : "") + ")")
+  }
+
   function focusSlot(slot) {
     if (slot <= 0) return
     root.dismiss()
-    var monitor = root.monitorName.replace(/[^A-Za-z0-9._-]/g, "")
-    Hyprland.dispatch("o.workspaces.focus(" + Math.floor(slot) + (monitor ? ", \"" + monitor + "\"" : "") + ")")
+    root.dispatchFocus(slot)
+  }
+
+  // Ctrl + Left/Right in Mission Control: go to the neighbouring Space and stay
+  // in the overview, now showing that Space's windows. No wrapping, as on macOS.
+  function switchSpace(delta) {
+    if (!root.spacesMode || root.spaces.length === 0) return
+    var index = -1
+    for (var i = 0; i < root.spaces.length; i++) {
+      if (root.spaces[i].id === root.workspaceId) index = i
+    }
+    var next = root.spaces[index + delta]
+    if (index < 0 || !next) return
+    // Set first, so the watcher that closes the overview on a Space change
+    // sees this one as expected.
+    root.workspaceId = next.id
+    root.dispatchFocus(next.slot)
+    pointerGate.reset()
+    root.selectedIndex = 0
+    root.rebuild("")
+    settle.restart()
   }
 
   function dismiss() {
@@ -325,6 +349,9 @@ Item {
         if (event.key === Qt.Key_Escape) {
           if (root.filterText) root.setFilter("")
           else root.dismiss()
+        } else if (root.spacesMode && (event.modifiers & Qt.ControlModifier)
+            && (Util.readingKey(event) === Qt.Key_Left || Util.readingKey(event) === Qt.Key_Right)) {
+          root.switchSpace(Util.readingKey(event) === Qt.Key_Left ? -1 : 1)
         } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
           root.activate(root.selectedIndex)
         } else if (event.key === Qt.Key_Tab) {
@@ -374,7 +401,7 @@ Item {
       verticalAlignment: Text.AlignVCenter
       elide: Text.ElideRight
       textFormat: Text.PlainText
-      text: root.filterText || strings.t("hint.filter")
+      text: root.filterText || strings.t(root.spacesMode ? "hint.spaces" : "hint.filter")
       color: root.foreground
       opacity: root.filterText ? 1 : 0.55
       font.family: root.fontFamily
