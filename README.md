@@ -23,8 +23,9 @@ windows spread over workspaces and monitors, you want to *see* them and pick one
 
 - **🎞️ Live thumbnails** — every window is a live capture, including windows on other workspaces
   and monitors, each tagged with its workspace.
-- **🗂️ Three views** — all windows (Mission Control), only the focused app's windows (App Exposé),
-  or only the current workspace.
+- **🗂️ Four views** — all windows, only the focused app's windows (App Exposé), only the current
+  workspace, or Mission Control: the current workspace under a strip of the monitor's Spaces, each
+  a miniature of its windows. Click a Space to go there, or `+` to open a new one.
 - **⌨️ Keyboard first** — arrows or Tab to move, Enter to switch, Esc to leave. Windows are ordered
   most recently used first, so open + Enter takes you back to the previous window.
 - **🔎 Type to filter** — start typing an app name or window title and the grid narrows.
@@ -106,6 +107,7 @@ Useful for a mouse button, a script, or a custom binding:
 | All windows | `omarchy-shell shell toggle cfarfan.expose '{}'` |
 | Focused app's windows | `omarchy-shell shell toggle cfarfan.expose '{"mode":"app"}'` |
 | Current workspace | `omarchy-shell shell toggle cfarfan.expose '{"mode":"workspace"}'` |
+| Mission Control: this workspace under a strip of the monitor's Spaces | `omarchy-shell shell toggle cfarfan.expose '{"mode":"spaces"}'` |
 
 ## 🔧 How it works
 

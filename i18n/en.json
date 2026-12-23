@@ -5,5 +5,6 @@
   "empty.workspace": "No windows on this workspace",
   "empty.filter": "No windows match “%1”",
   "tile.label": "%1 · %2",
-  "tile.workspace": "%1"
+  "tile.workspace": "%1",
+  "space.desktop": "Desktop %1"
 }

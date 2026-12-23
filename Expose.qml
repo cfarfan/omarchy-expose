@@ -11,6 +11,8 @@ import "ExposeLayout.js" as ExposeLayout
 //   omarchy-shell shell toggle cfarfan.expose '{}'                     all windows
 //   omarchy-shell shell toggle cfarfan.expose '{"mode":"app"}'         windows of the focused app
 //   omarchy-shell shell toggle cfarfan.expose '{"mode":"workspace"}'   windows on this workspace
+//   omarchy-shell shell toggle cfarfan.expose '{"mode":"spaces"}'      Mission Control: this
+//                                       workspace's windows under a strip of the monitor's Spaces
 Item {
   id: root
 
@@ -24,6 +26,16 @@ Item {
   property string filterText: ""
   property var windows: []
   property int selectedIndex: 0
+
+  // Mission Control ("spaces" mode): the focused monitor's workspaces, in the
+  // block of ten Omarchy gives each monitor (see default/hypr/monitor-workspaces.lua).
+  readonly property int slots: 10
+  readonly property bool spacesMode: mode === "spaces"
+  property var spaces: []
+  property string monitorName: ""
+  // The focused monitor's logical geometry, to place windows inside the mini Spaces.
+  property var monitorBox: ({ x: 0, y: 0, w: 1920, h: 1080 })
+  property int hoveredSpace: -1
 
   readonly property color foreground: Commons.Color.menu.text
   // The stock menu scrim is light enough to read the desktop through, which fights the thumbnails.
@@ -49,18 +61,22 @@ Item {
     var payload = ({})
     try { payload = JSON.parse(payloadJson || "{}") || ({}) } catch (e) { payload = ({}) }
     var wanted = String(payload.mode || "all")
-    root.mode = (wanted === "app" || wanted === "workspace") ? wanted : "all"
+    root.mode = (wanted === "app" || wanted === "workspace" || wanted === "spaces") ? wanted : "all"
 
     // Read what is focused before this overlay takes the keyboard.
     var active = ToplevelManager.activeToplevel
     root.appClass = active && active.appId ? String(active.appId) : ""
     var workspace = Hyprland.focusedWorkspace
     root.workspaceId = workspace ? workspace.id : 0
+    root.readMonitor()
+    root.hoveredSpace = -1
 
     root.filterText = ""
     root.opened = true
     pointerGate.reset()
     Hyprland.refreshToplevels()
+    Hyprland.refreshWorkspaces()
+    Hyprland.refreshMonitors()
     root.rebuild("")
     // Most recently used first, so the window you came from is one step away.
     root.selectedIndex = root.windows.length > 1 ? 1 : 0
@@ -71,6 +87,94 @@ Item {
   function close() {
     root.opened = false
     root.windows = []
+    root.spaces = []
+  }
+
+  function readMonitor() {
+    var monitor = Hyprland.focusedMonitor
+    root.monitorName = monitor && monitor.name ? String(monitor.name) : ""
+    var ipc = monitor && monitor.lastIpcObject ? monitor.lastIpcObject : null
+    if (!ipc || !(ipc.width > 0) || !(ipc.height > 0)) return
+    var scale = ipc.scale > 0 ? ipc.scale : 1
+    var w = ipc.width / scale, h = ipc.height / scale
+    // Transforms 1, 3, 5 and 7 turn the panel a quarter, swapping its sides.
+    if ((ipc.transform || 0) % 2 === 1) { var t = w; w = h; h = t }
+    root.monitorBox = { x: ipc.x || 0, y: ipc.y || 0, w: w, h: h }
+  }
+
+  function blockOf(id) {
+    return Math.floor((id - 1) / root.slots)
+  }
+
+  // The focused monitor's Spaces, each with its windows placed as on screen
+  // (fractions of the monitor), plus the first free id for a new one.
+  function rebuildSpaces() {
+    if (!root.spacesMode || root.workspaceId <= 0) {
+      root.spaces = []
+      return
+    }
+    var block = root.blockOf(root.workspaceId)
+    var byId = ({})
+    var ws = Hyprland.workspaces.values
+    for (var i = 0; i < ws.length; i++) {
+      var w = ws[i]
+      if (!w || w.id <= 0 || root.blockOf(w.id) !== block) continue
+      byId[w.id] = { id: w.id, slot: (w.id - 1) % root.slots + 1, windows: [], fullscreenApp: "" }
+    }
+    if (!byId[root.workspaceId])
+      byId[root.workspaceId] = { id: root.workspaceId, slot: (root.workspaceId - 1) % root.slots + 1, windows: [], fullscreenApp: "" }
+
+    var box = root.monitorBox
+    var list = Hyprland.toplevels.values
+    for (var j = 0; j < list.length; j++) {
+      var item = list[j]
+      if (!item || !item.wayland || !item.workspace) continue
+      var space = byId[item.workspace.id]
+      if (!space) continue
+      var ipc = item.lastIpcObject || ({})
+      if (ipc.mapped === false || ipc.hidden === true) continue
+      var at = Array.isArray(ipc.at) ? ipc.at : [box.x, box.y]
+      var size = Array.isArray(ipc.size) && ipc.size[0] > 0 ? ipc.size : [box.w, box.h]
+      var cls = String(ipc.class || item.wayland.appId || "")
+      if ((ipc.fullscreen || 0) === 2) space.fullscreenApp = cls
+      space.windows.push({
+        toplevel: item.wayland,
+        x: (at[0] - box.x) / box.w, y: (at[1] - box.y) / box.h,
+        w: size[0] / box.w, h: size[1] / box.h,
+        floating: ipc.floating === true
+      })
+    }
+
+    var out = []
+    for (var id in byId) out.push(byId[id])
+    out.sort(function(a, b) { return a.id - b.id })
+    // Floating windows sit above tiled ones in the preview, as they do on screen.
+    for (var k = 0; k < out.length; k++)
+      out[k].windows.sort(function(a, b) { return (a.floating ? 1 : 0) - (b.floating ? 1 : 0) })
+    root.spaces = out
+  }
+
+  // The next free slot after the last Space, or 0 when the block is full.
+  readonly property int newSpaceSlot: {
+    if (!root.spacesMode || root.spaces.length === 0) return 0
+    var last = root.spaces[root.spaces.length - 1].slot
+    if (last < root.slots) return last + 1
+    var used = ({})
+    for (var i = 0; i < root.spaces.length; i++) used[root.spaces[i].slot] = true
+    for (var s = 1; s <= root.slots; s++) if (!used[s]) return s
+    return 0
+  }
+
+  function spaceLabel(space) {
+    if (space.fullscreenApp && space.windows.length === 1) return space.fullscreenApp
+    return strings.t("space.desktop").arg(Commons.I18n.formatNumber(space.slot))
+  }
+
+  function focusSlot(slot) {
+    if (slot <= 0) return
+    root.dismiss()
+    var monitor = root.monitorName.replace(/[^A-Za-z0-9._-]/g, "")
+    Hyprland.dispatch("o.workspaces.focus(" + Math.floor(slot) + (monitor ? ", \"" + monitor + "\"" : "") + ")")
   }
 
   function dismiss() {
@@ -92,7 +196,7 @@ Item {
       var title = String(item.title || item.wayland.title || "")
       var workspace = item.workspace
       if (root.mode === "app" && root.appClass && cls !== root.appClass) continue
-      if (root.mode === "workspace" && (!workspace || workspace.id !== root.workspaceId)) continue
+      if ((root.mode === "workspace" || root.spacesMode) && (!workspace || workspace.id !== root.workspaceId)) continue
       if (root.filterText && !ExposeLayout.matches(root.filterText, cls, title)) continue
       var size = Array.isArray(ipc.size) && ipc.size[0] > 0 && ipc.size[1] > 0 ? ipc.size : [16, 10]
       out.push({
@@ -107,6 +211,7 @@ Item {
     }
     out.sort(function(a, b) { return a.recency - b.recency })
     root.windows = out
+    root.rebuildSpaces()
 
     var index = -1
     for (var k = 0; k < out.length && keepAddress; k++) {
@@ -156,7 +261,7 @@ Item {
   readonly property string emptyText: {
     if (root.filterText) return strings.t("empty.filter").arg(root.filterText)
     if (root.mode === "app") return strings.t("empty.app")
-    if (root.mode === "workspace") return strings.t("empty.workspace")
+    if (root.mode === "workspace" || root.spacesMode) return strings.t("empty.workspace")
     return strings.t("empty.all")
   }
 
@@ -170,6 +275,12 @@ Item {
   Connections {
     target: Hyprland.toplevels
     enabled: root.opened
+    function onValuesChanged() { settle.restart() }
+  }
+
+  Connections {
+    target: Hyprland.workspaces
+    enabled: root.opened && root.spacesMode
     function onValuesChanged() { settle.restart() }
   }
 
@@ -230,10 +341,21 @@ Item {
       }
     }
 
+    SpacesStrip {
+      id: strip
+      anchors.top: parent.top
+      anchors.topMargin: root.spacesMode ? root.margin / 2 : 0
+      anchors.horizontalCenter: parent.horizontalCenter
+      visible: root.spacesMode
+      expose: root
+      maxWidth: parent.width - root.margin * 2
+      maxTileHeight: Math.round(parent.height * 0.12)
+    }
+
     Text {
       id: header
-      anchors.top: parent.top
-      anchors.topMargin: root.margin / 2
+      anchors.top: root.spacesMode ? strip.bottom : parent.top
+      anchors.topMargin: root.spacesMode ? Style.space(12) : root.margin / 2
       anchors.horizontalCenter: parent.horizontalCenter
       width: parent.width - root.margin * 2
       height: root.headerHeight
@@ -306,7 +428,7 @@ Item {
             }
 
             Rectangle {
-              visible: root.mode !== "workspace" && tile.modelData.workspaceName !== ""
+              visible: root.mode !== "workspace" && !root.spacesMode && tile.modelData.workspaceName !== ""
               anchors.top: parent.top
               anchors.left: parent.left
               anchors.margins: root.frameWidth + Style.space(6)
