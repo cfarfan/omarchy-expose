@@ -281,12 +281,28 @@ Item {
     root.selectedIndex = ExposeLayout.vertical(root.tiles, root.selectedIndex, delta)
   }
 
+  // Focus through Hyprland and raise, as Omarchy's dock does: the Wayland
+  // activate request only focuses, so on a floating workspace the window
+  // would stay behind the others.
   function activate(index) {
     var win = root.windows[index]
     if (!win) return
     var toplevel = win.toplevel
+    var address = String(win.address || "").replace(/^0x/, "")
+    if (!/^[0-9a-f]+$/i.test(address)) {
+      root.dismiss()
+      if (toplevel) toplevel.activate()
+      return
+    }
+    // Closing the overlay hands focus back to the window that had it before,
+    // so Hyprland focuses and raises the pick a moment later, on its side.
+    // Dispatched before dismissing, which unloads this overlay at once.
+    var target = "window = \"address:0x" + address + "\""
+    Hyprland.dispatch("function() hl.timer(function()"
+      + " hl.dispatch(hl.dsp.focus({ " + target + " }))"
+      + " hl.dispatch(hl.dsp.window.alter_zorder({ mode = \"top\", " + target + " }))"
+      + " end, { type = \"oneshot\", timeout = 60 }) end")
     root.dismiss()
-    if (toplevel) toplevel.activate()
   }
 
   function closeWindow(index) {
